@@ -2375,16 +2375,21 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">set_gradients</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">val</span><span class="p">,</span> <span class="n">inputs</span><span class="p">,</span> <span class="n">grads</span><span class="p">):</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">jax.flatten_util</span><span class="w"> </span><span class="kn">import</span> <span class="n">ravel_pytree</span>
 
-        <span class="p">(</span><span class="n">val</span><span class="p">,)</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">lax</span><span class="o">.</span><span class="n">stop_gradient</span><span class="p">((</span><span class="n">val</span><span class="p">,))</span>
-
         <span class="n">ravelled_inputs</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">ravel_pytree</span><span class="p">(</span><span class="n">inputs</span><span class="p">)</span>
         <span class="n">ravelled_grads</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">ravel_pytree</span><span class="p">(</span><span class="n">grads</span><span class="p">)</span>
 
-        <span class="n">aux</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">ravelled_inputs</span> <span class="o">*</span> <span class="n">ravelled_grads</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span>
-        <span class="n">aux</span> <span class="o">=</span> <span class="n">aux</span> <span class="o">-</span> <span class="n">jax</span><span class="o">.</span><span class="n">lax</span><span class="o">.</span><span class="n">stop_gradient</span><span class="p">(</span><span class="n">aux</span><span class="p">)</span>
+        <span class="nd">@jax</span><span class="o">.</span><span class="n">custom_jvp</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">auxiliary</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">gradients</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">((),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">jnp</span><span class="o">.</span><span class="n">result_type</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">gradients</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
 
-        <span class="p">(</span><span class="n">val</span><span class="p">,)</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">tree_util</span><span class="o">.</span><span class="n">tree_map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">z</span><span class="p">:</span> <span class="n">z</span> <span class="o">+</span> <span class="n">aux</span><span class="p">,</span> <span class="p">(</span><span class="n">val</span><span class="p">,))</span>
-        <span class="k">return</span> <span class="n">val</span></div>
+        <span class="nd">@auxiliary</span><span class="o">.</span><span class="n">defjvp</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">auxiliary_jvp</span><span class="p">(</span><span class="n">primals</span><span class="p">,</span> <span class="n">tangents</span><span class="p">):</span>
+            <span class="n">args</span><span class="p">,</span> <span class="n">gradients</span> <span class="o">=</span> <span class="n">primals</span>
+            <span class="n">args_dot</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">tangents</span>
+            <span class="k">return</span> <span class="n">auxiliary</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">gradients</span><span class="p">),</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">args_dot</span> <span class="o">*</span> <span class="n">gradients</span><span class="p">)</span>
+
+        <span class="n">aux</span> <span class="o">=</span> <span class="n">auxiliary</span><span class="p">(</span><span class="n">ravelled_inputs</span><span class="p">,</span> <span class="n">ravelled_grads</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">jax</span><span class="o">.</span><span class="n">tree_util</span><span class="o">.</span><span class="n">tree_map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">z</span><span class="p">:</span> <span class="n">jax</span><span class="o">.</span><span class="n">lax</span><span class="o">.</span><span class="n">stop_gradient</span><span class="p">(</span><span class="n">z</span><span class="p">)</span> <span class="o">+</span> <span class="n">aux</span><span class="p">,</span> <span class="n">val</span><span class="p">)</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_detach</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">a</span><span class="p">):</span>
