@@ -1658,6 +1658,17 @@
 
         <span class="k">else</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">unbalanced</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reg_type</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="n">reg_type</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">[</span>
+                    <span class="s2">"kl"</span><span class="p">,</span>
+                    <span class="s2">"entropy"</span><span class="p">,</span>
+                <span class="p">]:</span>
+                    <span class="k">raise</span> <span class="p">(</span>
+                        <span class="ne">NotImplementedError</span><span class="p">(</span>
+                            <span class="s1">'Not implemented reg_type="</span><span class="si">{}</span><span class="s1">" with lazy=True'</span><span class="o">.</span><span class="n">format</span><span class="p">(</span>
+                                <span class="n">reg_type</span>
+                            <span class="p">)</span>
+                        <span class="p">)</span>
+                    <span class="p">)</span>
                 <span class="k">if</span> <span class="n">max_iter</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="n">max_iter</span> <span class="o">=</span> <span class="mi">1000</span>
                 <span class="k">if</span> <span class="n">tol</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -1682,6 +1693,23 @@
                 <span class="c1"># compute potentials</span>
                 <span class="n">potentials</span> <span class="o">=</span> <span class="p">(</span><span class="n">log</span><span class="p">[</span><span class="s2">"u"</span><span class="p">],</span> <span class="n">log</span><span class="p">[</span><span class="s2">"v"</span><span class="p">])</span>
                 <span class="n">lazy_plan</span> <span class="o">=</span> <span class="n">log</span><span class="p">[</span><span class="s2">"lazy_plan"</span><span class="p">]</span>
+
+                <span class="c1"># regularized value, accumulated over batches of rows of the</span>
+                <span class="c1"># plan to keep the memory cost of the lazy solver</span>
+                <span class="k">if</span> <span class="n">a</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">a</span> <span class="o">=</span> <span class="n">nx</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">X_a</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">type_as</span><span class="o">=</span><span class="n">X_a</span><span class="p">)</span> <span class="o">/</span> <span class="n">X_a</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="k">if</span> <span class="n">b</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">b</span> <span class="o">=</span> <span class="n">nx</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">X_b</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">type_as</span><span class="o">=</span><span class="n">X_b</span><span class="p">)</span> <span class="o">/</span> <span class="n">X_b</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="n">reg_value</span> <span class="o">=</span> <span class="mi">0</span>
+                <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">X_a</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">batch_size</span><span class="p">):</span>
+                    <span class="n">plan_i</span> <span class="o">=</span> <span class="n">lazy_plan</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="n">reg_type</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"entropy"</span><span class="p">:</span>
+                        <span class="n">reg_value</span> <span class="o">+=</span> <span class="n">nx</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">plan_i</span> <span class="o">*</span> <span class="n">nx</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">plan_i</span> <span class="o">+</span> <span class="mf">1e-16</span><span class="p">))</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">reg_value</span> <span class="o">+=</span> <span class="n">nx</span><span class="o">.</span><span class="n">kl_div</span><span class="p">(</span>
+                            <span class="n">plan_i</span><span class="p">,</span> <span class="n">a</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">b</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span> <span class="o">+</span> <span class="mf">1e-15</span>
+                        <span class="p">)</span>
+                <span class="n">value</span> <span class="o">=</span> <span class="n">value_linear</span> <span class="o">+</span> <span class="n">reg</span> <span class="o">*</span> <span class="n">reg_value</span>
 
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="p">(</span>
